@@ -2,8 +2,8 @@
 
 /**
  * This script is used to reset the project to a blank state.
- * It deletes or moves the /src and /scripts directories to /example based on user input and creates a new /src/app directory with an index.tsx and _layout.tsx file.
- * Demo images in /assets/images are deleted or moved along with them.
+ * It deletes or moves the /frontend/src and /scripts directories to /example based on user input and creates a new /frontend/src/app directory with an index.tsx and _layout.tsx file.
+ * Demo images in /frontend/assets/images are deleted or moved along with them.
  * You can remove the `reset-project` script from package.json and safely delete this file after running it.
  */
 
@@ -12,9 +12,9 @@ const path = require("path");
 const readline = require("readline");
 
 const root = process.cwd();
-const oldDirs = ["src", "scripts"];
+const oldDirs = ["frontend/src", "scripts"];
 const exampleDir = "example";
-const newAppDir = "src/app";
+const newAppDir = "frontend/src/app";
 const exampleDirPath = path.join(root, exampleDir);
 // Demo images and folders used only by the files in /src
 const exampleAssets = [
@@ -34,7 +34,7 @@ const indexContent = `import { Text, View, StyleSheet } from "react-native";
 export default function Index() {
   return (
     <View style={styles.container}>
-      <Text>Edit src/app/index.tsx to edit this screen.</Text>
+      <Text>Edit frontend/src/app/index.tsx to edit this screen.</Text>
     </View>
   );
 }
@@ -65,7 +65,7 @@ const moveDirectories = async (userInput) => {
     if (userInput === "y") {
       // Create the app-example directory
       await fs.promises.mkdir(exampleDirPath, { recursive: true });
-      await fs.promises.mkdir(path.join(exampleDirPath, "assets/images"), { recursive: true });
+      await fs.promises.mkdir(path.join(exampleDirPath, "frontend/assets/images"), { recursive: true });
       console.log(`📁 /${exampleDir} directory created.`);
     }
 
@@ -88,39 +88,39 @@ const moveDirectories = async (userInput) => {
 
     // Move demo assets to /example or delete them
     for (const asset of exampleAssets) {
-      const assetPath = path.join(root, "assets/images", asset);
+      const assetPath = path.join(root, "frontend/assets/images", asset);
       if (fs.existsSync(assetPath)) {
         if (userInput === "y") {
-          const newAssetPath = path.join(exampleDirPath, "assets/images", asset);
+          const newAssetPath = path.join(exampleDirPath, "frontend/assets/images", asset);
           await fs.promises.rename(assetPath, newAssetPath);
           console.log(
-            `➡️ /assets/images/${asset} moved to /${exampleDir}/assets/images/${asset}.`
+            `➡️ /frontend/assets/images/${asset} moved to /${exampleDir}/frontend/assets/images/${asset}.`
           );
         } else {
           await fs.promises.rm(assetPath, { recursive: true, force: true });
-          console.log(`❌ /assets/images/${asset} deleted.`);
+          console.log(`❌ /frontend/assets/images/${asset} deleted.`);
         }
       }
     }
 
-    // Create new /src/app directory
+    // Create new /frontend/src/app directory
     const newAppDirPath = path.join(root, newAppDir);
     await fs.promises.mkdir(newAppDirPath, { recursive: true });
-    console.log("\n📁 New /src/app directory created.");
+    console.log("\n📁 New /frontend/src/app directory created.");
 
     // Create index.tsx
     const indexPath = path.join(newAppDirPath, "index.tsx");
     await fs.promises.writeFile(indexPath, indexContent);
-    console.log("📄 src/app/index.tsx created.");
+    console.log("📄 frontend/src/app/index.tsx created.");
 
     // Create _layout.tsx
     const layoutPath = path.join(newAppDirPath, "_layout.tsx");
     await fs.promises.writeFile(layoutPath, layoutContent);
-    console.log("📄 src/app/_layout.tsx created.");
+    console.log("📄 frontend/src/app/_layout.tsx created.");
 
     console.log("\n✅ Project reset complete. Next steps:");
     console.log(
-      `1. Run \`npx expo start\` to start a development server.\n2. Edit src/app/index.tsx to edit the main screen.\n3. Put all your application code in /src, only screens and layout files should be in /src/app.${
+      `1. Run \`npx expo start\` to start a development server.\n2. Edit frontend/src/app/index.tsx to edit the main screen.\n3. Put all your application code in /frontend/src, only screens and layout files should be in /frontend/src/app.${
         userInput === "y"
           ? `\n4. Delete the /${exampleDir} directory when you're done referencing it.`
           : ""

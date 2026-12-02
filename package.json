@@ -1,0 +1,13 @@
+{
+  "name": "keyboard-remote",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Keyboard remote — Expo mobile frontend plus Node.js backend (WebSocket relay + macOS companion).",
+  "scripts": {
+    "dev:frontend": "cd frontend && expo start",
+    "dev:backend": "cd backend/relay && node server.js",
+    "dev:companion": "cd backend/companion && node companion.js",
+    "tsc": "cd frontend && tsc --noEmit",
+    "lint": "cd frontend && expo lint"
+  }
+}
