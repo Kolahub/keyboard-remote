@@ -1,6 +1,6 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useRef } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 
 export type Pairing = { r: string; s: string; k: string };
 
@@ -17,23 +17,25 @@ export default function PairScanner({ onPaired }: { onPaired: (p: Pairing) => vo
   const [permission, requestPermission] = useCameraPermissions();
   const handled = useRef(false);
 
-  if (!permission) return <View style={styles.center} />;
+  if (!permission) return <View className="flex-1 bg-[#111]" />;
 
   if (!permission.granted) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.text}>The camera is needed to scan the pairing code on your Mac.</Text>
-        <Pressable style={styles.button} onPress={requestPermission}>
-          <Text style={styles.buttonText}>Allow camera</Text>
+      <View className="flex-1 bg-[#111] items-center justify-center p-6 gap-4">
+        <Text className="text-white text-base text-center">
+          The camera is needed to scan the pairing code on your Mac.
+        </Text>
+        <Pressable className="bg-blue-600 py-3 px-5 rounded-lg" onPress={requestPermission}>
+          <Text className="text-white font-semibold text-base">Allow camera</Text>
         </Pressable>
       </View>
     );
   }
 
   return (
-    <View style={styles.fill}>
+    <View className="flex-1 bg-black">
       <CameraView
-        style={styles.fill}
+        style={{ flex: 1 }}
         barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
         onBarcodeScanned={({ data }) => {
           if (handled.current) return;
@@ -44,19 +46,9 @@ export default function PairScanner({ onPaired }: { onPaired: (p: Pairing) => vo
           }
         }}
       />
-      <Text style={styles.overlay}>Point at the code in your Mac's terminal</Text>
+      <Text className="absolute bottom-[60px] self-center text-white bg-black/60 py-2 px-[14px] rounded-lg">
+        Point at the code in your Mac's terminal
+      </Text>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: "#000" },
-  center: { flex: 1, backgroundColor: "#111", alignItems: "center", justifyContent: "center", padding: 24, gap: 16 },
-  text: { color: "#fff", fontSize: 16, textAlign: "center" },
-  button: { backgroundColor: "#2563eb", paddingVertical: 12, paddingHorizontal: 20, borderRadius: 8 },
-  buttonText: { color: "#fff", fontWeight: "600", fontSize: 16 },
-  overlay: {
-    position: "absolute", bottom: 60, alignSelf: "center", color: "#fff",
-    backgroundColor: "rgba(0,0,0,0.6)", paddingVertical: 8, paddingHorizontal: 14, borderRadius: 8,
-  },
-});

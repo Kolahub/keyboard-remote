@@ -34,6 +34,24 @@ function loadPairing() {
 }
 const { session: SESSION, key: KEY } = loadPairing();
 
+const nacl = require("tweetnacl");
+const KEY_BYTES = new Uint8Array(Buffer.from(KEY, "base64"));
+const MAX_AGE_MS = 5 * 60 * 1000;
+let lastTs = 0;
+
+function decrypt(msg) {
+  try {
+    const nonce = new Uint8Array(Buffer.from(msg.n, "base64"));
+    const box = new Uint8Array(Buffer.from(msg.c, "base64"));
+    if (nonce.length !== nacl.secretbox.nonceLength) return null;
+    const plain = nacl.secretbox.open(box, nonce, KEY_BYTES);
+    if (!plain) return null; // wrong key or tampered with
+    return JSON.parse(Buffer.from(plain).toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
 const KEY_CODES = {
   return: 36, tab: 48, space: 49, delete: 51, escape: 53, forwarddelete: 117,
   left: 123, right: 124, down: 125, up: 126,
@@ -78,20 +96,48 @@ function pressKey(key, modifiers = []) {
   }
 }
 
-const ws = new WebSocket(RELAY_URL);
+let printedQr = false;
 
-ws.on("open", () => {
-  ws.send(JSON.stringify({ type: "join", session: SESSION, role: "mac" }));
-  console.log("Connected to relay. Scan this code with the app:\n");
-  qrcode.generate(JSON.stringify({ r: PHONE_RELAY_URL, s: SESSION, k: KEY }), { small: true });
-  console.log("\nWaiting for phone...");
-});
+function connect() {
+  const ws = new WebSocket(RELAY_URL);
 
-ws.on("message", (raw) => {
-  let msg;
-  try { msg = JSON.parse(raw); } catch { return; }
+  ws.on("open", () => {
+    ws.send(JSON.stringify({ type: "join", session: SESSION, role: "mac" }));
+    console.log("Connected to relay.");
+    if (!printedQr) {
+      printedQr = true;
+      console.log("Scan this code with the app:\n");
+      qrcode.generate(JSON.stringify({ r: PHONE_RELAY_URL, s: SESSION, k: KEY }), { small: true });
+    }
+    console.log("\nWaiting for phone...");
+  });
 
-  if (msg.type === "peer_connected") console.log("Phone connected");
-  if (msg.type === "text" && typeof msg.value === "string") typeText(msg.value);
-  if (msg.type === "key" && typeof msg.key === "string") pressKey(msg.key, msg.modifiers);
-});
+  ws.on("message", (raw) => {
+    let msg;
+    try { msg = JSON.parse(raw); } catch { return; }
+
+    if (msg.type === "peer_connected") { console.log("Phone connected"); return; }
+    if (msg.type === "peer_disconnected") { console.log("Phone disconnected"); return; }
+    if (msg.type !== "enc") return;
+
+    const data = decrypt(msg);
+    if (!data) return console.log("Dropped a message that failed to decrypt");
+
+    const now = Date.now();
+    if (typeof data.ts !== "number" || data.ts <= lastTs || Math.abs(now - data.ts) > MAX_AGE_MS) {
+      return console.log("Dropped a replayed or stale message");
+    }
+    lastTs = data.ts;
+
+    if (data.type === "text" && typeof data.value === "string") typeText(data.value);
+    if (data.type === "key" && typeof data.key === "string") pressKey(data.key, data.modifiers);
+  });
+
+  ws.on("close", () => {
+    console.log("Disconnected from relay, retrying in 2 seconds...");
+    setTimeout(connect, 2000);
+  });
+  ws.on("error", (err) => console.log("Relay error:", err.code || err.message));
+}
+
+connect();

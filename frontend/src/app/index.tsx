@@ -1,9 +1,10 @@
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import PairScanner, { type Pairing } from "../components/PairScanner";
+import { encryptMessage } from "../lib/crypto";
 
 const STORE_KEY = "pairing";
 
@@ -19,6 +20,32 @@ const FN_NAMED: Record<string, string> = {
   left: "home", right: "end", up: "pageup", down: "pagedown",
   delete: "forwarddelete",
 };
+
+const cx = (...classes: (string | undefined | false | null)[]) =>
+  classes.filter(Boolean).join(" ");
+
+const KEY = "flex-1 bg-[#2b2b2b] rounded-lg py-[14px] items-center";
+const ONCE = "bg-blue-600";
+const LOCKED = "bg-green-600";
+
+type ModButtonProps = { label: string; modState: ModState; onPress: () => void };
+function ModButton({ label, modState, onPress }: ModButtonProps) {
+  const active = modState === "once" ? ONCE : modState === "locked" ? LOCKED : undefined;
+  return (
+    <Pressable onPress={onPress} className={cx(KEY, active)}>
+      <Text className="text-white text-[15px] font-semibold">{label}</Text>
+    </Pressable>
+  );
+}
+
+type NamedButtonProps = { label: string; onPress: () => void };
+function NamedButton({ label, onPress }: NamedButtonProps) {
+  return (
+    <Pressable onPress={onPress} className={KEY}>
+      <Text className="text-white text-[15px] font-semibold">{label}</Text>
+    </Pressable>
+  );
+}
 
 export default function Index() {
   const wsRef = useRef<WebSocket | null>(null);
@@ -80,9 +107,12 @@ export default function Index() {
     setPairing(null);
   };
 
+  // Every command is encrypted with the key from the QR code before sending
   const send = (obj: object) => {
     const ws = wsRef.current;
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+    if (ws && ws.readyState === 1 && pairing) {
+      ws.send(JSON.stringify(encryptMessage(pairing.k, obj)));
+    }
   };
 
   const cycleMod = (m: ModName) =>
@@ -123,24 +153,9 @@ export default function Index() {
   if (!loaded) return null;
   if (!pairing) return <PairScanner onPaired={onPaired} />;
 
-  const ModButton = ({ name, label }: { name: ModName; label: string }) => (
-    <Pressable
-      onPress={() => cycleMod(name)}
-      style={[styles.key, mods[name] === "once" && styles.once, mods[name] === "locked" && styles.locked]}
-    >
-      <Text style={styles.keyText}>{label}</Text>
-    </Pressable>
-  );
-
-  const NamedButton = ({ name, label }: { name: string; label: string }) => (
-    <Pressable onPress={() => pressNamed(name)} style={styles.key}>
-      <Text style={styles.keyText}>{label}</Text>
-    </Pressable>
-  );
-
   return (
-    <SafeAreaView style={styles.screen}>
-      <Text style={styles.status}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: "#111" }}>
+      <Text className="text-white text-base mb-3">
         {connected
           ? "🟢 Mac connected"
           : relayUp
@@ -149,7 +164,7 @@ export default function Index() {
       </Text>
 
       <TextInput
-        style={styles.input}
+        className="bg-[#222] text-white rounded-[10px] p-[14px] text-lg mb-3"
         value=""
         placeholder="Tap here and type"
         placeholderTextColor="#888"
@@ -167,49 +182,30 @@ export default function Index() {
         }}
       />
 
-      <Text style={styles.hint}>
+      <Text className="text-[#888] text-xs mb-4">
         Tap a modifier once = next key only. Twice = stays on. Three times = off.
       </Text>
 
-      <View style={styles.row}>
-        <ModButton name="control" label="Ctrl" />
-        <ModButton name="option" label="Opt" />
-        <ModButton name="command" label="Cmd" />
-        <ModButton name="shift" label="Shift" />
-        <ModButton name="fn" label="Fn" />
+      <View className="flex-row gap-2 mb-2">
+        <ModButton label="Ctrl" modState={mods.control} onPress={() => cycleMod("control")} />
+        <ModButton label="Opt" modState={mods.option} onPress={() => cycleMod("option")} />
+        <ModButton label="Cmd" modState={mods.command} onPress={() => cycleMod("command")} />
+        <ModButton label="Shift" modState={mods.shift} onPress={() => cycleMod("shift")} />
+        <ModButton label="Fn" modState={mods.fn} onPress={() => cycleMod("fn")} />
       </View>
-      <View style={styles.row}>
-        <NamedButton name="escape" label="Esc" />
-        <NamedButton name="tab" label="Tab" />
-        <NamedButton name="left" label="←" />
-        <NamedButton name="down" label="↓" />
-        <NamedButton name="up" label="↑" />
-        <NamedButton name="right" label="→" />
-        <NamedButton name="return" label="↵" />
+      <View className="flex-row gap-2 mb-2">
+        <NamedButton label="Esc" onPress={() => pressNamed("escape")} />
+        <NamedButton label="Tab" onPress={() => pressNamed("tab")} />
+        <NamedButton label="←" onPress={() => pressNamed("left")} />
+        <NamedButton label="↓" onPress={() => pressNamed("down")} />
+        <NamedButton label="↑" onPress={() => pressNamed("up")} />
+        <NamedButton label="→" onPress={() => pressNamed("right")} />
+        <NamedButton label="↵" onPress={() => pressNamed("return")} />
       </View>
 
       <Pressable onPress={unpair}>
-        <Text style={styles.link}>Unpair this Mac</Text>
+        <Text className="text-[#888] text-[13px] mt-6 text-center">Unpair this Mac</Text>
       </Pressable>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#111", padding: 16 },
-  status: { color: "#fff", fontSize: 16, marginBottom: 12 },
-  input: {
-    backgroundColor: "#222", color: "#fff", borderRadius: 10,
-    padding: 14, fontSize: 18, marginBottom: 12,
-  },
-  hint: { color: "#888", fontSize: 12, marginBottom: 16 },
-  row: { flexDirection: "row", gap: 8, marginBottom: 8 },
-  key: {
-    flex: 1, backgroundColor: "#2b2b2b", borderRadius: 8,
-    paddingVertical: 14, alignItems: "center",
-  },
-  once: { backgroundColor: "#2563eb" },
-  locked: { backgroundColor: "#16a34a" },
-  keyText: { color: "#fff", fontSize: 15, fontWeight: "600" },
-  link: { color: "#888", fontSize: 13, marginTop: 24, textAlign: "center" },
-});
