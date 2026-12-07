@@ -100,8 +100,17 @@ let printedQr = false;
 
 function connect() {
   const ws = new WebSocket(RELAY_URL);
+  let watchdog;
+  const arm = () => {
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => {
+      console.log("No signal from relay, reconnecting...");
+      ws.terminate();
+    }, 25000);
+  };
 
   ws.on("open", () => {
+    arm();
     ws.send(JSON.stringify({ type: "join", session: SESSION, role: "mac" }));
     console.log("Connected to relay.");
     if (!printedQr) {
@@ -112,7 +121,10 @@ function connect() {
     console.log("\nWaiting for phone...");
   });
 
+  ws.on("ping", arm); // the relay pings every 10 seconds
+
   ws.on("message", (raw) => {
+    arm();
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
 
@@ -134,6 +146,7 @@ function connect() {
   });
 
   ws.on("close", () => {
+    clearTimeout(watchdog);
     console.log("Disconnected from relay, retrying in 2 seconds...");
     setTimeout(connect, 2000);
   });

@@ -4,6 +4,8 @@ const { WebSocketServer } = require("ws");
 const PORT = process.env.PORT || 8787;
 const MAX_PAYLOAD = 4 * 1024; // bytes per message
 const MAX_SESSIONS = 5000;
+const MAX_TOMBSTONES = 5000;
+const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // revocation notices live 30 days
 const MAX_CONN_PER_IP = 20;
 const MSGS_PER_SEC = 50;
 const SESSION_RE = /^[a-f0-9]{32}$/;
@@ -19,6 +21,7 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server, maxPayload: MAX_PAYLOAD });
 const sessions = new Map(); // sessionId -> { mac, phone }
+const tombstones = new Map(); // old sessionId -> { text, expires }; the text is an encrypted notice
 const ipCounts = new Map();
 
 const send = (ws, obj) => ws && ws.readyState === 1 && ws.send(JSON.stringify(obj));
@@ -73,6 +76,13 @@ wss.on("connection", (ws, req) => {
       if (old && old !== ws) old.close(1000, "replaced");
 
       send(ws, { type: "joined" });
+
+      // A phone joining a session that was revoked gets the (encrypted) notice right away
+      if (msg.role === "phone") {
+        const t = tombstones.get(msg.session);
+        if (t && t.expires > Date.now()) ws.send(t.text);
+      }
+
       const peer = s[other(msg.role)];
       if (peer) {
         send(peer, { type: "peer_connected" });
@@ -81,7 +91,27 @@ wss.on("connection", (ws, req) => {
       return;
     }
 
-    // After joining, only encrypted messages are forwarded, untouched
+    if (msg.type === "ping") return send(ws, { type: "pong" });
+
+    // The Mac leaves a revocation notice for a session it has abandoned
+    if (msg.type === "tombstone") {
+      if (ws.role !== "mac") return;
+      const b = msg.blob;
+      if (!SESSION_RE.test(msg.session || "")) return;
+      if (!b || b.type !== "enc" || typeof b.n !== "string" || typeof b.c !== "string") return;
+      if (b.n.length > 100 || b.c.length > 1000) return;
+      if (!tombstones.has(msg.session) && tombstones.size >= MAX_TOMBSTONES) return;
+
+      const text = JSON.stringify({ type: "enc", n: b.n, c: b.c });
+      tombstones.set(msg.session, { text, expires: Date.now() + TOMBSTONE_TTL_MS });
+
+      // If the old phone is connected to that session right now, tell it immediately
+      const phone = sessions.get(msg.session)?.phone;
+      if (phone && phone.readyState === 1) phone.send(text);
+      return;
+    }
+
+    // After joining: forward only encrypted messages, untouched
     if (msg.type !== "enc") return;
     const peer = sessions.get(ws.session)?.[other(ws.role)];
     if (peer && peer.readyState === 1) peer.send(raw.toString());
@@ -101,13 +131,15 @@ wss.on("connection", (ws, req) => {
   });
 });
 
-// Heartbeat: drop connections that stop answering
+// Heartbeat every 5 seconds: drop connections that stopped answering, and forget old notices
 setInterval(() => {
   wss.clients.forEach((ws) => {
     if (!ws.isAlive) return ws.terminate();
     ws.isAlive = false;
     ws.ping();
   });
-}, 30000);
+  const now = Date.now();
+  for (const [id, t] of tombstones) if (t.expires <= now) tombstones.delete(id);
+}, 5000);
 
 server.listen(PORT, () => console.log("Relay listening on", PORT));
